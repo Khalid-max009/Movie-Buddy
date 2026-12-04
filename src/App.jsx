@@ -1,19 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
 import Home from "./pages/Home";
 import Favourites from "./pages/Favourites";
 import Watchlist from "./pages/Watchlist";
 import MovieDetails from "./pages/MovieDetails";
+import SharedTopFive from "./pages/SharedTopFive";
 import NavBar from "./components/NavBar";
 import Toast from "./components/Toast";
+import TopFiveTray from "./components/TopFiveTray";
 import OnboardingModal from "./components/OnboardingModal";
 import AuthModal from "./components/AuthModal";
 import AIAssistant from "./components/AIAssistant";
 import { MovieProvider } from "./contexts/MovieContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import DailyFeed from "./pages/DailyFeed";
+import { TopPicksProvider } from "./contexts/TopPicksContext";
 import { supabase } from "./services/supabaseClient";
-import './App.css'
+import "./App.css";
 import Team from "./pages/Team";
 import Footer from "./components/Footer";
 
@@ -179,6 +182,7 @@ function VerifyEmailGate() {
 function AppContent() {
   const { user, preferences } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const prevVerifiedUserRef = useRef(false);
 
   const isVerifiedUser = Boolean(user && user.isVerified);
@@ -195,6 +199,18 @@ function AppContent() {
     }
     prevVerifiedUserRef.current = isVerifiedUser;
   }, [isVerifiedUser, preferences?.onboardingComplete, navigate]);
+
+  // Allow public access to /shared links from WhatsApp, Facebook, Instagram, and LinkedIn
+  if (location.pathname === "/shared") {
+    return (
+      <div className="app-container">
+        <main className="main-content">
+          <SharedTopFive />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
 
   // Gate 1: Must be logged in
   if (!user) {
@@ -233,7 +249,8 @@ function AppContent() {
           <Route path="/home" element={<Home />} />
           <Route path="/favorites" element={<Favourites />} />
           <Route path="/watchlist" element={<Watchlist />} />
-          
+          <Route path="/shared" element={<SharedTopFive />} />
+
           <Route path="/movie/:id" element={<MovieDetails />} />
           <Route path="/team" element={<Team />} />
           <Route path="/tv/:id" element={<MovieDetails />} />
@@ -242,7 +259,7 @@ function AppContent() {
         </Routes>
         <Toast />
       </main>
-      <Footer/>
+      <Footer />
 
       {/* Onboarding trigger: When completed, explicitly navigates to /home */}
       <OnboardingModal
@@ -252,6 +269,7 @@ function AppContent() {
         }}
       />
 
+      <TopFiveTray />
       <AIAssistant />
     </div>
   );
@@ -261,7 +279,9 @@ export default function App() {
   return (
     <AuthProvider>
       <MovieProvider>
-        <AppContent />
+        <TopPicksProvider>
+          <AppContent />
+        </TopPicksProvider>
       </MovieProvider>
     </AuthProvider>
   );

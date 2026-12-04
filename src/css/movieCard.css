@@ -723,3 +723,45 @@
   }
 
 }
+ .top5-card-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1.5px solid rgba(251, 191, 36, 0.65);
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  z-index: 6;
+}
+
+.top5-card-btn:hover {
+  background: #f59e0b;
+  border-color: #fde68a;
+  color: #090d16;
+  transform: translateY(-1px);
+}
+
+.top5-card-btn.active {
+  background: linear-gradient(135deg, #fbbf24, #d97706);
+  border-color: #fef08a;
+  color: #090d16;
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.5);
+}
+
+@media (max-width: 600px) {
+  .top5-card-btn {
+    bottom: 8px;
+    right: 8px;
+    padding: 5px 9px;
+    font-size: 11px;
+  }
+}

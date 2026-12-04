@@ -3,6 +3,7 @@ import MovieCardSkeleton from "../components/MovieCardSkeleton";
 import MovieCard from "../components/MovieCard";
 import { useDebounce } from "../hooks/useDebounce";
 import { useAuth } from "../contexts/AuthContext";
+
 import {
   searchMovie,
   getPopularMovie,
