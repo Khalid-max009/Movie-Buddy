@@ -3,6 +3,27 @@ import { useNavigate } from "react-router-dom";
 import { useTopPicks } from "../contexts/TopPicksContext";
 import "../css/ShareTopFiveModal.css";
 
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function fitTextSingleLine(ctx, text, maxWidth, ellipsis = "…") {
+  if (!text) return "";
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let trimmed = text;
+  while (trimmed.length > 1 && ctx.measureText(trimmed + ellipsis).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return trimmed + ellipsis;
+}
+
 export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
   const { picks, clearPicks } = useTopPicks();
   const [selected, setSelected] = useState([]);
@@ -45,31 +66,40 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     });
   };
 
+  const getMediaType = (movie) =>
+    movie.media_type || (movie.first_air_date ? "tv" : "movie");
+
+  const buildMovieUrl = (movie) =>
+    `${window.location.origin}/movie/${getMediaType(movie)}/${movie.id}`;
+
   const buildShareUrl = () => {
     const ids = selected
-      .map((m) => `${m.media_type || (m.first_air_date ? "tv" : "movie")}:${m.id}`)
+      .map((m) => `${getMediaType(m)}:${m.id}`)
       .join(",");
     return `${window.location.origin}/shared?picks=${encodeURIComponent(ids)}&title=${encodeURIComponent(listTitle)}`;
   };
 
   const buildShareText = () => {
-    const lines = selected.map(
-      (m, i) =>
-        `${i + 1}. ${m.title || m.name}${
-          m.release_date || m.first_air_date
-            ? ` (${(m.release_date || m.first_air_date).slice(0, 4)})`
-            : ""
-        }`
-    );
-    return `🎬 ${listTitle}\n\n${lines.join("\n")}\n\n👉 View cards on MovieBuddy:\n${buildShareUrl()}`;
+    const lines = selected.map((m, i) => {
+      const year =
+        m.release_date || m.first_air_date
+          ? ` (${(m.release_date || m.first_air_date).slice(0, 4)})`
+          : "";
+      const rating = m.vote_average ? ` ★${Number(m.vote_average).toFixed(1)}` : "";
+      return `${i + 1}. ${m.title || m.name}${year}${rating}\n   🔗 ${buildMovieUrl(m)}`;
+    });
+
+    return `🎬 ${listTitle}\n\n${lines.join("\n\n")}\n\n✨ Full Top 5 list:\n${buildShareUrl()}`;
   };
 
-  const copyShareCaption = async () => {
+  const handleCopyLink = async () => {
+    if (selected.length === 0) return;
+    const shareLink = buildShareUrl();
     try {
-      await navigator.clipboard.writeText(buildShareText());
-      return true;
+      await navigator.clipboard.writeText(shareLink);
+      setShareStatus("Shared list link copied to clipboard!");
     } catch {
-      return false;
+      setShareStatus(`Copy this link: ${shareLink}`);
     }
   };
 
@@ -77,24 +107,39 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     canvas.width = 1080;
-    canvas.height = 1350;
+    canvas.height = 1350; // 4:5 portrait
 
-    const grad = ctx.createLinearGradient(0, 0, 0, 1350);
-    grad.addColorStop(0, "#111827");
-    grad.addColorStop(1, "#090d16");
-    ctx.fillStyle = grad;
+    // Rich dark backdrop + ambient red/amber glow
+    const bgGrad = ctx.createLinearGradient(0, 0, 1080, 1350);
+    bgGrad.addColorStop(0, "#0b1120");
+    bgGrad.addColorStop(0.55, "#111827");
+    bgGrad.addColorStop(1, "#070a12");
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, 1080, 1350);
 
-    ctx.fillStyle = "#ef4444";
-    ctx.fillRect(60, 56, 8, 76);
+    const topGlow = ctx.createRadialGradient(220, 90, 20, 220, 90, 520);
+    topGlow.addColorStop(0, "rgba(239, 68, 68, 0.22)");
+    topGlow.addColorStop(1, "rgba(239, 68, 68, 0)");
+    ctx.fillStyle = topGlow;
+    ctx.fillRect(0, 0, 1080, 650);
 
-    ctx.fillStyle = "#f87171";
-    ctx.font = "bold 24px sans-serif";
-    ctx.fillText("MOVIEBUDDY • TOP 5 PICKS", 82, 82);
+    // Header badge & list title
+    ctx.fillStyle = "#ef4444";
+    drawRoundedRect(ctx, 60, 54, 10, 82, 5);
+    ctx.fill();
+
+    ctx.fillStyle = "#fca5a5";
+    ctx.font = "bold 22px sans-serif";
+    ctx.fillText("MOVIEBUDDY  •  TOP 5 CURATED PICKS", 86, 80);
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 42px sans-serif";
-    ctx.fillText((listTitle || "My Top 5 Picks").slice(0, 32), 82, 130);
+    ctx.font = "bold 44px sans-serif";
+    const cleanTitle = fitTextSingleLine(
+      ctx,
+      (listTitle || "My Top 5 Must-Watch Picks").trim(),
+      930
+    );
+    ctx.fillText(cleanTitle, 86, 128);
 
     const loadImg = (url) =>
       new Promise((resolve) => {
@@ -105,67 +150,110 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
         img.src = url;
       });
 
+    // 3 cards on row 1, 2 centered cards on row 2
     const slots = [
-      { x: 60, y: 185, w: 300, h: 420 },
-      { x: 390, y: 185, w: 300, h: 420 },
-      { x: 720, y: 185, w: 300, h: 420 },
-      { x: 225, y: 695, w: 300, h: 420 },
-      { x: 555, y: 695, w: 300, h: 420 }
+      { x: 60, y: 185, w: 300, h: 425 },
+      { x: 390, y: 185, w: 300, h: 425 },
+      { x: 720, y: 185, w: 300, h: 425 },
+      { x: 225, y: 705, w: 300, h: 425 },
+      { x: 555, y: 705, w: 300, h: 425 }
     ];
 
     for (let i = 0; i < selected.length; i++) {
       const movie = selected[i];
       const slot = slots[i];
       const posterUrl = movie.poster_path
-        ? `https://image.tmdb.org/t/p/w342${movie.poster_path}`
+        ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
         : null;
       const img = posterUrl ? await loadImg(posterUrl) : null;
 
+      // Subtle card backing & border
+      ctx.save();
+      drawRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 18);
       ctx.fillStyle = "#1e293b";
-      ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
+      ctx.fill();
+      ctx.clip();
 
       if (img) {
         ctx.drawImage(img, slot.x, slot.y, slot.w, slot.h);
+        // Bottom vignette for readability
+        const vignette = ctx.createLinearGradient(0, slot.y + slot.h - 110, 0, slot.y + slot.h);
+        vignette.addColorStop(0, "rgba(9, 13, 22, 0)");
+        vignette.addColorStop(1, "rgba(9, 13, 22, 0.72)");
+        ctx.fillStyle = vignette;
+        ctx.fillRect(slot.x, slot.y + slot.h - 110, slot.w, 110);
       } else {
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "bold 22px sans-serif";
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "bold 24px sans-serif";
         ctx.fillText(
-          (movie.title || movie.name || "Movie").slice(0, 18),
+          fitTextSingleLine(ctx, movie.title || movie.name || "Movie", slot.w - 36),
           slot.x + 18,
-          slot.y + 200
+          slot.y + 210
         );
       }
 
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(slot.x + 12, slot.y + 12, 54, 42);
-      ctx.fillStyle = "#090d16";
-      ctx.font = "bold 24px sans-serif";
-      ctx.fillText(`#${i + 1}`, slot.x + 20, slot.y + 41);
+      // Rank pill (#1 - #5)
+      drawRoundedRect(ctx, slot.x + 14, slot.y + 14, 62, 42, 12);
+      ctx.fillStyle = i === 0 ? "#ef4444" : "#f59e0b";
+      ctx.fill();
 
-      const titleText = (movie.title || movie.name || "Untitled").slice(0, 24);
+      ctx.fillStyle = i === 0 ? "#ffffff" : "#090d16";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText(`#${i + 1}`, slot.x + 25, slot.y + 43);
+
+      // Rating chip in top-right if available
+      if (movie.vote_average && Number(movie.vote_average) > 0) {
+        drawRoundedRect(ctx, slot.x + slot.w - 86, slot.y + 14, 72, 38, 11);
+        ctx.fillStyle = "rgba(9, 13, 22, 0.78)";
+        ctx.fill();
+
+        ctx.fillStyle = "#fbbf24";
+        ctx.font = "bold 20px sans-serif";
+        ctx.fillText(`★ ${Number(movie.vote_average).toFixed(1)}`, slot.x + slot.w - 75, slot.y + 40);
+      }
+
+      ctx.restore();
+
+      // Clean frame stroke
+      ctx.save();
+      drawRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 18);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      // Title + year caption below each card
+      const titleText = fitTextSingleLine(
+        ctx,
+        movie.title || movie.name || "Untitled",
+        slot.w
+      );
       const yearText = (movie.release_date || movie.first_air_date || "").slice(0, 4);
 
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 22px sans-serif";
-      ctx.fillText(titleText, slot.x, slot.y + slot.h + 28);
+      ctx.font = "bold 23px sans-serif";
+      ctx.fillText(titleText, slot.x, slot.y + slot.h + 30);
 
-      if (yearText) {
-        ctx.fillStyle = "#94a3b8";
-        ctx.font = "19px sans-serif";
-        ctx.fillText(yearText, slot.x, slot.y + slot.h + 52);
-      }
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "19px sans-serif";
+      ctx.fillText(yearText || "MovieBuddy Pick", slot.x, slot.y + slot.h + 55);
     }
 
-    ctx.strokeStyle = "#1e293b";
+    // Footer bar
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(60, 1245);
     ctx.lineTo(1020, 1245);
     ctx.stroke();
 
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "22px sans-serif";
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "bold 23px sans-serif";
     ctx.fillText(`Curated on MovieBuddy • ${window.location.host}`, 60, 1290);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "21px sans-serif";
+    ctx.fillText("Tap link to explore & watch", 740, 1290);
 
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
     if (!blob) throw new Error("Could not generate image.");
@@ -178,7 +266,6 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     setShareStatus("");
 
     try {
-      const copied = await copyShareCaption();
       const blob = await generatePosterBlob();
       const previewUrl = URL.createObjectURL(blob);
       setPosterPreview(previewUrl);
@@ -188,7 +275,7 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           title: listTitle,
-          text: `Check out ${listTitle} on MovieBuddy!`,
+          text: buildShareText(),
           files: [file]
         });
         completeShareFlow();
@@ -200,12 +287,12 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
       a.download = "moviebuddy-top5.png";
       a.click();
       setShareStatus(
-        `${copied ? "Caption & link copied! " : ""}Poster preview ready & moviebuddy-top5.png downloaded! Attach the image and paste in ${platformLabel}, then tap "Finish & Reset Top 5".`
+        `Poster preview ready & moviebuddy-top5.png downloaded! Attach it in ${platformLabel}, use "Copy Link" if needed, then tap "Finish & Reset Top 5".`
       );
       return true;
     } catch (err) {
       if (err?.name !== "AbortError") {
-        setShareStatus("Couldn't share image directly. Try downloading the poster or sending the link.");
+        setShareStatus("Couldn't share image directly. Try downloading the poster or copying the link.");
       }
       return false;
     } finally {
@@ -218,7 +305,6 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     setGenerating(true);
     setShareStatus("");
 
-    const copied = await copyShareCaption();
     const blob = await generatePosterBlob().catch(() => null);
 
     if (blob) {
@@ -236,11 +322,7 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
         } catch (err) {
           if (err?.name === "AbortError") {
             setGenerating(false);
-            setShareStatus(
-              copied
-                ? "Caption & /shared link copied to clipboard! Choose WhatsApp in the share sheet or paste directly."
-                : "Share canceled."
-            );
+            setShareStatus('Share sheet closed. Tap "Copy Link" if you want the share link.');
             return;
           }
         }
@@ -261,13 +343,12 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
       "noopener,noreferrer"
     );
     setShareStatus(
-      `${copied ? "Caption & link copied! " : ""}WhatsApp opened & moviebuddy-top5.png downloaded—attach the image in WhatsApp, then tap "Finish & Reset Top 5".`
+      'WhatsApp opened with movie links & moviebuddy-top5.png downloaded—attach the poster in WhatsApp, then tap "Finish & Reset Top 5".'
     );
   };
 
-  const handleShareFacebook = async () => {
+  const handleShareFacebook = () => {
     if (selected.length === 0) return;
-    await copyShareCaption();
     const url = encodeURIComponent(buildShareUrl());
     const quote = encodeURIComponent(`🎬 ${listTitle} — Check out my Top 5 picks on MovieBuddy!`);
     window.open(
@@ -278,9 +359,8 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     completeShareFlow();
   };
 
-  const handleShareLinkedIn = async () => {
+  const handleShareLinkedIn = () => {
     if (selected.length === 0) return;
-    await copyShareCaption();
     const url = encodeURIComponent(buildShareUrl());
     window.open(
       `https://www.linkedin.com/sharing/share-offsite/?url=${url}`,
@@ -292,7 +372,6 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
 
   const handleShareInstagram = async () => {
     if (selected.length === 0 || generating) return;
-    await copyShareCaption();
     const ok = await handleShareCardImage("Instagram");
     if (ok) {
       window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
@@ -329,9 +408,9 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
               src={posterPreview}
               alt="Generated Top 5 Poster Preview"
               style={{
-                maxHeight: "240px",
+                maxHeight: "250px",
                 width: "auto",
-                borderRadius: "10px",
+                borderRadius: "12px",
                 border: "1px solid #334155"
               }}
             />
@@ -373,6 +452,20 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
             disabled={selected.length === 0 || generating}
           >
             {generating ? "Creating Image..." : "📲 Share 5-Card Image (WhatsApp / IG)"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyLink}
+            disabled={selected.length === 0}
+            style={{
+              backgroundColor: "#1e293b",
+              color: "#f8fafc",
+              border: "1px solid #475569",
+              fontWeight: 700
+            }}
+          >
+            📋 Copy Link
           </button>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
