@@ -1,4 +1,4 @@
- import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTopPicks } from "../contexts/TopPicksContext";
 import "../css/ShareTopFiveModal.css";
@@ -9,15 +9,21 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
   const [listTitle, setListTitle] = useState("My Top 5 Must-Watch Picks");
   const [generating, setGenerating] = useState(false);
   const [shareStatus, setShareStatus] = useState("");
+  const [posterPreview, setPosterPreview] = useState("");
   const canvasRef = useRef(null);
   const navigate = useNavigate();
 
-  // Sync any movies pre-selected via "+ Top 5" on movie cards
   useEffect(() => {
     if (picks && picks.length > 0) {
       setSelected(picks.slice(0, 5));
     }
   }, [picks]);
+
+  useEffect(() => {
+    return () => {
+      if (posterPreview) URL.revokeObjectURL(posterPreview);
+    };
+  }, [posterPreview]);
 
   const completeShareFlow = () => {
     setSelected([]);
@@ -58,18 +64,210 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     return `🎬 ${listTitle}\n\n${lines.join("\n")}\n\n👉 View cards on MovieBuddy:\n${buildShareUrl()}`;
   };
 
-  const handleShareWhatsApp = () => {
-    if (selected.length === 0) return;
+  const copyShareCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(buildShareText());
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const generatePosterBlob = async () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    canvas.width = 1080;
+    canvas.height = 1350;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, 1350);
+    grad.addColorStop(0, "#111827");
+    grad.addColorStop(1, "#090d16");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1080, 1350);
+
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(60, 56, 8, 76);
+
+    ctx.fillStyle = "#f87171";
+    ctx.font = "bold 24px sans-serif";
+    ctx.fillText("MOVIEBUDDY • TOP 5 PICKS", 82, 82);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 42px sans-serif";
+    ctx.fillText((listTitle || "My Top 5 Picks").slice(0, 32), 82, 130);
+
+    const loadImg = (url) =>
+      new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+
+    const slots = [
+      { x: 60, y: 185, w: 300, h: 420 },
+      { x: 390, y: 185, w: 300, h: 420 },
+      { x: 720, y: 185, w: 300, h: 420 },
+      { x: 225, y: 695, w: 300, h: 420 },
+      { x: 555, y: 695, w: 300, h: 420 }
+    ];
+
+    for (let i = 0; i < selected.length; i++) {
+      const movie = selected[i];
+      const slot = slots[i];
+      const posterUrl = movie.poster_path
+        ? `https://image.tmdb.org/t/p/w342${movie.poster_path}`
+        : null;
+      const img = posterUrl ? await loadImg(posterUrl) : null;
+
+      ctx.fillStyle = "#1e293b";
+      ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
+
+      if (img) {
+        ctx.drawImage(img, slot.x, slot.y, slot.w, slot.h);
+      } else {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "bold 22px sans-serif";
+        ctx.fillText(
+          (movie.title || movie.name || "Movie").slice(0, 18),
+          slot.x + 18,
+          slot.y + 200
+        );
+      }
+
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(slot.x + 12, slot.y + 12, 54, 42);
+      ctx.fillStyle = "#090d16";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText(`#${i + 1}`, slot.x + 20, slot.y + 41);
+
+      const titleText = (movie.title || movie.name || "Untitled").slice(0, 24);
+      const yearText = (movie.release_date || movie.first_air_date || "").slice(0, 4);
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(titleText, slot.x, slot.y + slot.h + 28);
+
+      if (yearText) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "19px sans-serif";
+        ctx.fillText(yearText, slot.x, slot.y + slot.h + 52);
+      }
+    }
+
+    ctx.strokeStyle = "#1e293b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(60, 1245);
+    ctx.lineTo(1020, 1245);
+    ctx.stroke();
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "22px sans-serif";
+    ctx.fillText(`Curated on MovieBuddy • ${window.location.host}`, 60, 1290);
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("Could not generate image.");
+    return blob;
+  };
+
+  const handleShareCardImage = async (platformLabel = "WhatsApp / Instagram") => {
+    if (selected.length === 0 || generating) return false;
+    setGenerating(true);
+    setShareStatus("");
+
+    try {
+      const copied = await copyShareCaption();
+      const blob = await generatePosterBlob();
+      const previewUrl = URL.createObjectURL(blob);
+      setPosterPreview(previewUrl);
+
+      const file = new File([blob], "moviebuddy-top5.png", { type: "image/png" });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: listTitle,
+          text: `Check out ${listTitle} on MovieBuddy!`,
+          files: [file]
+        });
+        completeShareFlow();
+        return true;
+      }
+
+      const a = document.createElement("a");
+      a.href = previewUrl;
+      a.download = "moviebuddy-top5.png";
+      a.click();
+      setShareStatus(
+        `${copied ? "Caption & link copied! " : ""}Poster preview ready & moviebuddy-top5.png downloaded! Attach the image and paste in ${platformLabel}, then tap "Finish & Reset Top 5".`
+      );
+      return true;
+    } catch (err) {
+      if (err?.name !== "AbortError") {
+        setShareStatus("Couldn't share image directly. Try downloading the poster or sending the link.");
+      }
+      return false;
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleShareWhatsApp = async () => {
+    if (selected.length === 0 || generating) return;
+    setGenerating(true);
+    setShareStatus("");
+
+    const copied = await copyShareCaption();
+    const blob = await generatePosterBlob().catch(() => null);
+
+    if (blob) {
+      const file = new File([blob], "moviebuddy-top5.png", { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            title: listTitle,
+            text: buildShareText(),
+            files: [file]
+          });
+          setGenerating(false);
+          completeShareFlow();
+          return;
+        } catch (err) {
+          if (err?.name === "AbortError") {
+            setGenerating(false);
+            setShareStatus(
+              copied
+                ? "Caption & /shared link copied to clipboard! Choose WhatsApp in the share sheet or paste directly."
+                : "Share canceled."
+            );
+            return;
+          }
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      setPosterPreview(url);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "moviebuddy-top5.png";
+      a.click();
+    }
+
+    setGenerating(false);
     window.open(
       `https://wa.me/?text=${encodeURIComponent(buildShareText())}`,
       "_blank",
       "noopener,noreferrer"
     );
-    completeShareFlow();
+    setShareStatus(
+      `${copied ? "Caption & link copied! " : ""}WhatsApp opened & moviebuddy-top5.png downloaded—attach the image in WhatsApp, then tap "Finish & Reset Top 5".`
+    );
   };
 
-  const handleShareFacebook = () => {
+  const handleShareFacebook = async () => {
     if (selected.length === 0) return;
+    await copyShareCaption();
     const url = encodeURIComponent(buildShareUrl());
     const quote = encodeURIComponent(`🎬 ${listTitle} — Check out my Top 5 picks on MovieBuddy!`);
     window.open(
@@ -80,8 +278,9 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
     completeShareFlow();
   };
 
-  const handleShareLinkedIn = () => {
+  const handleShareLinkedIn = async () => {
     if (selected.length === 0) return;
+    await copyShareCaption();
     const url = encodeURIComponent(buildShareUrl());
     window.open(
       `https://www.linkedin.com/sharing/share-offsite/?url=${url}`,
@@ -93,131 +292,10 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
 
   const handleShareInstagram = async () => {
     if (selected.length === 0 || generating) return;
-    try {
-      await navigator.clipboard.writeText(buildShareText());
-    } catch {
-      // Ignore clipboard restrictions
-    }
-    const shared = await handleShareCardImage("Instagram", false);
-    if (shared) {
+    await copyShareCaption();
+    const ok = await handleShareCardImage("Instagram");
+    if (ok) {
       window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
-      completeShareFlow();
-    }
-  };
-
-  const handleShareCardImage = async (platformLabel = "WhatsApp / Instagram", autoFinish = true) => {
-    if (selected.length === 0 || generating) return false;
-    setGenerating(true);
-    setShareStatus("");
-
-    try {
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext("2d");
-      canvas.width = 1080;
-      canvas.height = 1350; // 4:5 portrait — ideal for WhatsApp Status, Instagram & chats
-
-      // Background
-      const grad = ctx.createLinearGradient(0, 0, 0, 1350);
-      grad.addColorStop(0, "#0f172a");
-      grad.addColorStop(1, "#090d16");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 1080, 1350);
-
-      // Header
-      ctx.fillStyle = "#ef4444";
-      ctx.font = "bold 28px sans-serif";
-      ctx.fillText("MOVIEBUDDY • TOP PICKS", 60, 85);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 44px sans-serif";
-      ctx.fillText((listTitle || "My Top 5 Picks").slice(0, 34), 60, 145);
-
-      // Load posters with CORS enabled
-      const loadImg = (url) =>
-        new Promise((resolve) => {
-          const img = new Image();
-          img.crossOrigin = "anonymous";
-          img.onload = () => resolve(img);
-          img.onerror = () => resolve(null);
-          img.src = url;
-        });
-
-      const slots = [
-        { x: 60, y: 200, w: 300, h: 450 },
-        { x: 390, y: 200, w: 300, h: 450 },
-        { x: 720, y: 200, w: 300, h: 450 },
-        { x: 225, y: 700, w: 300, h: 450 },
-        { x: 555, y: 700, w: 300, h: 450 }
-      ];
-
-      for (let i = 0; i < selected.length; i++) {
-        const movie = selected[i];
-        const slot = slots[i];
-        const posterUrl = movie.poster_path
-          ? `https://image.tmdb.org/t/p/w342${movie.poster_path}`
-          : null;
-        const img = posterUrl ? await loadImg(posterUrl) : null;
-
-        ctx.fillStyle = "#1e293b";
-        ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
-
-        if (img) {
-          ctx.drawImage(img, slot.x, slot.y, slot.w, slot.h);
-        } else {
-          ctx.fillStyle = "#cbd5e1";
-          ctx.font = "bold 24px sans-serif";
-          ctx.fillText(
-            (movie.title || movie.name || "Movie").slice(0, 18),
-            slot.x + 20,
-            slot.y + 220
-          );
-        }
-
-        // Number badge
-        ctx.fillStyle = "#ef4444";
-        ctx.fillRect(slot.x + 12, slot.y + 12, 48, 48);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 26px sans-serif";
-        ctx.fillText(`#${i + 1}`, slot.x + 20, slot.y + 45);
-      }
-
-      // Footer watermark
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "24px sans-serif";
-      ctx.fillText(`Curated on MovieBuddy • ${window.location.host}`, 60, 1285);
-
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("Could not generate image.");
-
-      const file = new File([blob], "moviebuddy-top5.png", { type: "image/png" });
-
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: listTitle,
-          text: `Check out ${listTitle} on MovieBuddy!`,
-          files: [file]
-        });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "moviebuddy-top5.png";
-        a.click();
-        URL.revokeObjectURL(url);
-        setShareStatus(`Image downloaded! Open ${platformLabel} to post it to your Status or feed.`);
-      }
-
-      if (autoFinish) {
-        completeShareFlow();
-      }
-      return true;
-    } catch (err) {
-      if (err?.name !== "AbortError") {
-        setShareStatus("Couldn't share image directly. Try sharing the list link on WhatsApp.");
-      }
-      return false;
-    } finally {
-      setGenerating(false);
     }
   };
 
@@ -244,6 +322,21 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
         />
 
         {shareStatus && <p className="share-status-note">{shareStatus}</p>}
+
+        {posterPreview && (
+          <div style={{ marginBottom: "12px", textAlign: "center" }}>
+            <img
+              src={posterPreview}
+              alt="Generated Top 5 Poster Preview"
+              style={{
+                maxHeight: "240px",
+                width: "auto",
+                borderRadius: "10px",
+                border: "1px solid #334155"
+              }}
+            />
+          </div>
+        )}
 
         <div className="share-picker-grid">
           {displayMovies.map((movie) => {
@@ -276,7 +369,7 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
           <button
             type="button"
             className="share-img-btn"
-            onClick={() => handleShareCardImage("WhatsApp / Instagram", true)}
+            onClick={() => handleShareCardImage("WhatsApp / Instagram")}
             disabled={selected.length === 0 || generating}
           >
             {generating ? "Creating Image..." : "📲 Share 5-Card Image (WhatsApp / IG)"}
@@ -287,7 +380,7 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
               type="button"
               className="share-wa-btn"
               onClick={handleShareWhatsApp}
-              disabled={selected.length === 0}
+              disabled={selected.length === 0 || generating}
               style={{ backgroundColor: "#25D366", color: "#090d16", fontWeight: 700 }}
             >
               💬 WhatsApp
@@ -329,12 +422,9 @@ export default function ShareTopFiveModal({ availableMovies = [], onClose }) {
             <button
               type="button"
               className="share-reset-btn"
-              onClick={() => {
-                setSelected([]);
-                clearPicks();
-              }}
+              onClick={completeShareFlow}
             >
-              Reset Selection
+              Finish & Reset Top 5
             </button>
           )}
         </div>
