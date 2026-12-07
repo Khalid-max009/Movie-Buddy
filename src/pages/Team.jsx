@@ -1,4 +1,4 @@
- import { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "../services/supabaseClient";
 import { useAuth } from "../contexts/AuthContext";
 import "../css/Team.css";
@@ -778,9 +778,10 @@ export default function Team() {
           Share feedback on Top 5 sharing, request dramas/movies, or flag anything that feels off.
         </p>
 
-        <form onSubmit={handleSubmitFeedback} className="cms-post-form">
+        <form onSubmit={handleSubmitFeedback} className="cms-post-form team-feedback-form">
           <div className="cms-row">
             <select
+              className="team-feedback-select"
               value={feedbackForm.topic}
               onChange={(e) => setFeedbackForm({ ...feedbackForm, topic: e.target.value })}
             >
@@ -792,6 +793,7 @@ export default function Team() {
           </div>
 
           <textarea
+            className="team-feedback-textarea"
             rows={3}
             placeholder="Write your feedback or suggestion for MovieBuddy..."
             value={feedbackForm.message}

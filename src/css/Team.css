@@ -41,6 +41,12 @@
   font-weight: 600;
 }
 
+.cms-toast--error {
+  background: rgba(220, 38, 38, 0.2);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
 /* CMS Admin Panel */
 .cms-admin-panel {
   background: #0f172a;
@@ -307,11 +313,23 @@
   white-space: pre-wrap;
 }
 
-.update-media-img,
+.update-media-img {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  max-height: 460px;
+  object-fit: contain;
+  border-radius: 12px;
+  margin-top: 0.8rem;
+  background: #090d16;
+}
+
 .update-media-video {
+  display: block;
   width: 100%;
   max-height: 360px;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 12px;
   margin-top: 0.8rem;
   background: #090d16;
@@ -359,6 +377,56 @@
   cursor: pointer;
 }
 
+/* Feedback Sessions Section */
+.team-feedback-section {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 1.25rem;
+  margin-top: 2rem;
+}
+
+.team-feedback-section h2 {
+  font-size: 1.2rem;
+  margin: 0 0 0.35rem;
+  color: #f8fafc;
+}
+
+.team-feedback-form {
+  margin: 1rem 0 1.35rem;
+}
+
+.team-feedback-select,
+.team-feedback-textarea {
+  width: 100%;
+  max-width: 100%;
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  border-radius: 10px;
+  font-size: 16px;
+  font-family: inherit;
+}
+
+.team-feedback-select {
+  padding: 0.75rem 0.9rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.team-feedback-textarea {
+  padding: 0.75rem 0.9rem;
+  min-height: 96px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.team-feedback-select:focus,
+.team-feedback-textarea:focus {
+  outline: none;
+  border-color: #dc2626;
+}
+
 .team-muted {
   color: #64748b;
   font-size: 0.9rem;
@@ -370,7 +438,8 @@
     padding: 1.15rem 0.75rem 5.5rem;
   }
 
-  .cms-admin-panel {
+  .cms-admin-panel,
+  .team-feedback-section {
     padding: 1rem 0.85rem;
   }
 
@@ -402,7 +471,10 @@
     flex: 1 1 calc(50% - 0.5rem);
   }
 
-  .update-media-img,
+  .update-media-img {
+    max-height: 360px;
+  }
+
   .update-media-video {
     max-height: 250px;
   }
