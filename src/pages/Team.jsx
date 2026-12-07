@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "../services/supabaseClient";
 import { useAuth } from "../contexts/AuthContext";
 import "../css/Team.css";
+import FeedbackSection from "../components/FeedbackSection";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB
 const MEDIA_BUCKET = "update_media";
@@ -44,7 +45,6 @@ export default function Team() {
   const [userRole, setUserRole] = useState("user");
   const [members, setMembers] = useState([]);
   const [updates, setUpdates] = useState([]);
-  const [feedbackList, setFeedbackList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Profile Editor State
@@ -72,13 +72,6 @@ export default function Team() {
   });
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreview, setMediaPreview] = useState(null);
-
-  // User Feedback Session State
-  const [feedbackForm, setFeedbackForm] = useState({
-    topic: "Feature Feedback",
-    message: ""
-  });
-  const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -153,12 +146,6 @@ export default function Team() {
         .select("*")
         .order("created_at", { ascending: false });
       setUpdates(updatesData || []);
-
-      const { data: feedbackData } = await supabase
-        .from("team_feedback")
-        .select("*")
-        .order("created_at", { ascending: false });
-      setFeedbackList(feedbackData || []);
     } catch (err) {
       console.error("Error loading Team CMS:", err);
     } finally {
@@ -394,45 +381,6 @@ export default function Team() {
       setBanner("success", "Update removed.");
     } else {
       setBanner("error", `Could not delete update: ${error.message}`);
-    }
-  };
-
-  const handleSubmitFeedback = async (e) => {
-    e.preventDefault();
-    if (!feedbackForm.message.trim()) return;
-
-    setSubmittingFeedback(true);
-    setBanner("info", "");
-
-    const displayAuthor =
-      user?.user_metadata?.full_name ||
-      user?.email?.split("@")[0] ||
-      "MovieBuddy User";
-
-    const { error } = await supabase.from("team_feedback").insert({
-      user_id: user?.id || null,
-      author_name: displayAuthor,
-      topic: feedbackForm.topic,
-      message: feedbackForm.message.trim()
-    });
-
-    setSubmittingFeedback(false);
-    if (error) {
-      setBanner("error", `Could not send feedback: ${error.message}`);
-    } else {
-      setFeedbackForm({ topic: "Feature Feedback", message: "" });
-      setBanner("success", "Thanks! Your feedback was shared.");
-      fetchTeamData();
-    }
-  };
-
-  const handleDeleteFeedback = async (id) => {
-    const { error } = await supabase.from("team_feedback").delete().eq("id", id);
-    if (!error) {
-      setFeedbackList((prev) => prev.filter((item) => item.id !== id));
-      setBanner("success", "Feedback entry removed.");
-    } else {
-      setBanner("error", `Could not remove feedback: ${error.message}`);
     }
   };
 
@@ -771,69 +719,8 @@ export default function Team() {
         )}
       </section>
 
-      {/* COMMUNITY FEEDBACK SESSIONS */}
-      <section className="team-feedback-section">
-        <h2>💬 Feedback Sessions</h2>
-        <p className="team-muted">
-          Share feedback on Top 5 sharing, request dramas/movies, or flag anything that feels off.
-        </p>
-
-        <form onSubmit={handleSubmitFeedback} className="cms-post-form team-feedback-form">
-          <div className="cms-row">
-            <select
-              className="team-feedback-select"
-              value={feedbackForm.topic}
-              onChange={(e) => setFeedbackForm({ ...feedbackForm, topic: e.target.value })}
-            >
-              <option value="Feature Feedback">✨ Feature Feedback</option>
-              <option value="Movie / Drama Request">🎬 Movie / Drama Request</option>
-              <option value="Bug Report">🐛 Bug / Glitch Report</option>
-              <option value="General Idea">💡 General Idea</option>
-            </select>
-          </div>
-
-          <textarea
-            className="team-feedback-textarea"
-            rows={3}
-            placeholder="Write your feedback or suggestion for MovieBuddy..."
-            value={feedbackForm.message}
-            onChange={(e) => setFeedbackForm({ ...feedbackForm, message: e.target.value })}
-            required
-          />
-
-          <button type="submit" className="cms-primary-btn" disabled={submittingFeedback}>
-            {submittingFeedback ? "Sending..." : "Post Feedback"}
-          </button>
-        </form>
-
-        {feedbackList.length === 0 ? (
-          <p className="team-muted">No feedback posted yet. Be the first to share your thoughts.</p>
-        ) : (
-          <div className="updates-feed">
-            {feedbackList.map((entry) => (
-              <article key={entry.id} className="update-card">
-                <div className="update-meta">
-                  <span className="update-tag">{entry.topic}</span>
-                  <span>
-                    From <strong>{entry.author_name}</strong> •{" "}
-                    {new Date(entry.created_at).toLocaleDateString()}
-                  </span>
-                  {(user?.id === entry.user_id || canPublishAnnouncements) && (
-                    <button
-                      type="button"
-                      className="delete-post-btn"
-                      onClick={() => handleDeleteFeedback(entry.id)}
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
-                <p>{entry.message}</p>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* COMMUNITY REVIEWS & FEATURE REQUESTS */}
+      <FeedbackSection isTeamStaff={canPublishAnnouncements} />
     </div>
   );
 }
