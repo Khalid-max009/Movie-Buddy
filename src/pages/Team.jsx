@@ -1,16 +1,42 @@
-import { useState, useEffect } from "react";
+ import { useState, useEffect } from "react";
 import { supabase } from "../services/supabaseClient";
 import { useAuth } from "../contexts/AuthContext";
 import "../css/Team.css";
 
-const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB — friendly for mobile uploads & storage
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25MB
+const MEDIA_BUCKET = "update_media";
+const AVATAR_BUCKET = "avatars";
+
+// Replace with your and Faizan's actual Supabase Auth UUIDs
+const OWNER_ID = "30414b9f-f078-4216-8de2-497d17a38a11";
+const FAIZAN_ID = "8b05b0ab-87cf-4ac6-b145-58909dbcc451";
+const ANNOUNCER_IDS = new Set([OWNER_ID, FAIZAN_ID]);
+
+function normalizeUrl(raw) {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
 
 function getYouTubeEmbedUrl(url) {
-  if (!url) return null;
-  const match = url.match(
+  const normalized = normalizeUrl(url);
+  if (!normalized) return null;
+  const match = normalized.match(
     /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
   );
   return match ? `https://www.youtube.com/embed/${match[1]}` : null;
+}
+
+function formatUploadError(err) {
+  const msg = err?.message || "Unexpected error";
+  if (/failed to fetch/i.test(msg) || err?.name === "TypeError") {
+    return "Network error while uploading (Failed to fetch). Check your connection, use a smaller MP4 under 25MB, or paste a YouTube link instead.";
+  }
+  if (/bucket not found/i.test(msg)) {
+    return `Storage bucket "${MEDIA_BUCKET}" was not found in Supabase. Create it in Supabase Storage and try again.`;
+  }
+  return msg;
 }
 
 export default function Team() {
@@ -18,6 +44,7 @@ export default function Team() {
   const [userRole, setUserRole] = useState("user");
   const [members, setMembers] = useState([]);
   const [updates, setUpdates] = useState([]);
+  const [feedbackList, setFeedbackList] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Profile Editor State
@@ -35,7 +62,7 @@ export default function Team() {
     website: ""
   });
 
-  // New Post / Feature Alert / Walkthrough State
+  // Feature Alert / Walkthrough State (Restricted to You & Faizan)
   const [postForm, setPostForm] = useState({
     category: "Feature Alert",
     title: "",
@@ -45,16 +72,37 @@ export default function Team() {
   });
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreview, setMediaPreview] = useState(null);
+
+  // User Feedback Session State
+  const [feedbackForm, setFeedbackForm] = useState({
+    topic: "Feature Feedback",
+    message: ""
+  });
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
+  const [statusType, setStatusType] = useState("info");
 
-  const isTeamStaff = ["admin", "director", "curator"].includes(userRole);
+  const setBanner = (type, message) => {
+    setStatusType(type);
+    setStatusMsg(message);
+  };
+
+  const isOwner = Boolean(user && user.id === OWNER_ID);
+  const isFaizan = Boolean(user && user.id === FAIZAN_ID);
+  const isAdmin = userRole === "admin";
+  const canPublishAnnouncements = Boolean(
+    user && (ANNOUNCER_IDS.has(user.id) || isAdmin)
+  );
+  const canEditTeamCard = Boolean(
+    user && (isOwner || isFaizan || ["admin", "director", "curator"].includes(userRole))
+  );
 
   useEffect(() => {
     fetchTeamData();
   }, [user]);
 
-  // Clean up object URLs on unmount or replacement to avoid mobile memory leaks
   useEffect(() => {
     return () => {
       if (mediaPreview?.url?.startsWith("blob:")) {
@@ -105,6 +153,12 @@ export default function Team() {
         .select("*")
         .order("created_at", { ascending: false });
       setUpdates(updatesData || []);
+
+      const { data: feedbackData } = await supabase
+        .from("team_feedback")
+        .select("*")
+        .order("created_at", { ascending: false });
+      setFeedbackList(feedbackData || []);
     } catch (err) {
       console.error("Error loading Team CMS:", err);
     } finally {
@@ -114,10 +168,10 @@ export default function Team() {
 
   const handleAvatarFileChange = async (e) => {
     const file = e.target.files?.[0];
-    if (!file || !user || !isTeamStaff) return;
+    if (!file || !user || !canEditTeamCard) return;
 
     if (file.size > MAX_UPLOAD_BYTES) {
-      setStatusMsg("Avatar image must be under 25MB.");
+      setBanner("error", "Avatar image must be under 25MB.");
       e.target.value = "";
       return;
     }
@@ -126,23 +180,27 @@ export default function Team() {
     const filePath = `${user.id}/avatar.${ext}`;
 
     setUploadingAvatar(true);
-    setStatusMsg("");
+    setBanner("info", "");
     try {
       const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(filePath, file, { upsert: true });
+        .from(AVATAR_BUCKET)
+        .upload(filePath, file, {
+          contentType: file.type || "image/jpeg",
+          cacheControl: "3600",
+          upsert: true
+        });
 
       if (uploadError) throw uploadError;
 
-      const { data } = supabase.storage.from("avatars").getPublicUrl(filePath);
+      const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(filePath);
 
       setProfileForm((prev) => ({
         ...prev,
         avatar_url: `${data.publicUrl}?t=${Date.now()}`
       }));
-      setStatusMsg("Photo uploaded! Click 'Save Public Profile' to apply.");
+      setBanner("success", "Photo uploaded! Click 'Save Public Profile' to apply.");
     } catch (err) {
-      setStatusMsg(`Upload error: ${err.message}`);
+      setBanner("error", `Upload error: ${formatUploadError(err)}`);
     } finally {
       setUploadingAvatar(false);
       e.target.value = "";
@@ -151,9 +209,9 @@ export default function Team() {
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    if (!user || !isTeamStaff) return;
+    if (!user || !canEditTeamCard) return;
     setSaving(true);
-    setStatusMsg("");
+    setBanner("info", "");
 
     const orderMap = { admin: 1, director: 2, curator: 3 };
 
@@ -163,13 +221,13 @@ export default function Team() {
       role_title: profileForm.role_title.trim(),
       bio: profileForm.bio.trim(),
       avatar_url: (profileForm.avatar_url || "").trim(),
-      display_order: orderMap[userRole] ?? 4,
+      display_order: isOwner ? 1 : isFaizan ? 2 : (orderMap[userRole] ?? 4),
       socials: {
-        twitter: (profileForm.twitter || "").trim(),
-        linkedin: (profileForm.linkedin || "").trim(),
-        instagram: (profileForm.instagram || "").trim(),
-        youtube: (profileForm.youtube || "").trim(),
-        website: (profileForm.website || "").trim()
+        twitter: normalizeUrl(profileForm.twitter),
+        linkedin: normalizeUrl(profileForm.linkedin),
+        instagram: normalizeUrl(profileForm.instagram),
+        youtube: normalizeUrl(profileForm.youtube),
+        website: normalizeUrl(profileForm.website)
       },
       updated_at: new Date().toISOString()
     };
@@ -180,9 +238,9 @@ export default function Team() {
 
     setSaving(false);
     if (error) {
-      setStatusMsg(`Error: ${error.message}`);
+      setBanner("error", `Error: ${formatUploadError(error)}`);
     } else {
-      setStatusMsg("Profile updated live!");
+      setBanner("success", "Profile updated live!");
       setEditingProfile(false);
       fetchTeamData();
     }
@@ -193,16 +251,20 @@ export default function Team() {
     if (!file) return;
 
     if (file.size > MAX_UPLOAD_BYTES) {
-      setStatusMsg("File exceeds 25MB. For longer videos, paste a YouTube walkthrough link instead.");
+      setBanner(
+        "error",
+        "File exceeds 25MB. For larger videos, paste a YouTube walkthrough link instead."
+      );
       e.target.value = "";
       return;
     }
 
     const isVideo = file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name);
-    const isImage = file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif|jfif)$/i.test(file.name);
+    const isImage =
+      file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif|jfif)$/i.test(file.name);
 
     if (!isVideo && !isImage) {
-      setStatusMsg("Please choose an image or MP4/WebM video file.");
+      setBanner("error", "Please choose an image or MP4/WebM/MOV video file.");
       e.target.value = "";
       return;
     }
@@ -216,7 +278,7 @@ export default function Team() {
       url: URL.createObjectURL(file),
       isVideo
     });
-    setStatusMsg("");
+    setBanner("info", "");
   };
 
   const clearPostMedia = () => {
@@ -229,9 +291,14 @@ export default function Team() {
 
   const handlePublishUpdate = async (e) => {
     e.preventDefault();
-    if (!user || !isTeamStaff || !postForm.title.trim() || !postForm.content.trim()) return;
+    if (!canPublishAnnouncements) {
+      setBanner("error", "Only designated announcement leads can publish feature alerts.");
+      return;
+    }
+    if (!postForm.title.trim() || !postForm.content.trim()) return;
+
     setSaving(true);
-    setStatusMsg("");
+    setBanner("info", "");
 
     let finalMediaUrl = null;
     let finalMediaType = null;
@@ -240,15 +307,22 @@ export default function Team() {
       if (mediaFile) {
         const ext = mediaFile.name.split(".").pop()?.toLowerCase() || "mp4";
         const filePath = `${user.id}/${Date.now()}.${ext}`;
+        const contentType =
+          mediaFile.type ||
+          (mediaPreview?.isVideo ? `video/${ext === "mov" ? "quicktime" : ext}` : "image/jpeg");
 
         const { error: uploadError } = await supabase.storage
-          .from("update_media")
-          .upload(filePath, mediaFile, { upsert: false });
+          .from(MEDIA_BUCKET)
+          .upload(filePath, mediaFile, {
+            contentType,
+            cacheControl: "3600",
+            upsert: false
+          });
 
         if (uploadError) throw uploadError;
 
         const { data: publicData } = supabase.storage
-          .from("update_media")
+          .from(MEDIA_BUCKET)
           .getPublicUrl(filePath);
 
         finalMediaUrl = publicData.publicUrl;
@@ -264,6 +338,7 @@ export default function Team() {
 
       const myCard = members.find((m) => m.user_id === user.id);
       const authorName = myCard?.full_name || user.email?.split("@")[0] || "Team Member";
+      const normalizedExternal = normalizeUrl(postForm.external_link);
 
       const { error: insertError } = await supabase.from("team_updates").insert({
         author_id: user.id,
@@ -271,7 +346,7 @@ export default function Team() {
         category: postForm.category,
         title: postForm.title.trim(),
         content: postForm.content.trim(),
-        external_link: postForm.external_link.trim() || null,
+        external_link: normalizedExternal || null,
         media_url: finalMediaUrl,
         media_type: finalMediaType
       });
@@ -286,28 +361,90 @@ export default function Team() {
         video_url: ""
       });
       clearPostMedia();
-      setStatusMsg("Published to MovieBuddy!");
+      setBanner("success", "Published to MovieBuddy!");
       fetchTeamData();
     } catch (err) {
-      setStatusMsg(`Error: ${err.message}`);
+      setBanner("error", `Error: ${formatUploadError(err)}`);
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDeleteUpdate = async (id) => {
-    const { error } = await supabase.from("team_updates").delete().eq("id", id);
+  const handleDeleteUpdate = async (item) => {
+    const canDeleteThisUpdate = Boolean(isOwner || (user && user.id === item.author_id));
+    if (!canDeleteThisUpdate) {
+      setBanner("error", "You can only delete your own announcements.");
+      return;
+    }
+
+    if (item.media_url && item.media_type !== "youtube") {
+      const marker = `/object/public/${MEDIA_BUCKET}/`;
+      const idx = item.media_url.indexOf(marker);
+      if (idx !== -1) {
+        const storagePath = decodeURIComponent(
+          item.media_url.slice(idx + marker.length).split("?")[0]
+        );
+        await supabase.storage.from(MEDIA_BUCKET).remove([storagePath]);
+      }
+    }
+
+    const { error } = await supabase.from("team_updates").delete().eq("id", item.id);
     if (!error) {
-      setUpdates((prev) => prev.filter((item) => item.id !== id));
+      setUpdates((prev) => prev.filter((u) => u.id !== item.id));
+      setBanner("success", "Update removed.");
+    } else {
+      setBanner("error", `Could not delete update: ${error.message}`);
     }
   };
 
-  const roleLabel =
-    userRole === "admin"
-      ? "Lead Admin"
-      : userRole === "director"
-      ? "Growth Director"
-      : "Media Curator";
+  const handleSubmitFeedback = async (e) => {
+    e.preventDefault();
+    if (!feedbackForm.message.trim()) return;
+
+    setSubmittingFeedback(true);
+    setBanner("info", "");
+
+    const displayAuthor =
+      user?.user_metadata?.full_name ||
+      user?.email?.split("@")[0] ||
+      "MovieBuddy User";
+
+    const { error } = await supabase.from("team_feedback").insert({
+      user_id: user?.id || null,
+      author_name: displayAuthor,
+      topic: feedbackForm.topic,
+      message: feedbackForm.message.trim()
+    });
+
+    setSubmittingFeedback(false);
+    if (error) {
+      setBanner("error", `Could not send feedback: ${error.message}`);
+    } else {
+      setFeedbackForm({ topic: "Feature Feedback", message: "" });
+      setBanner("success", "Thanks! Your feedback was shared.");
+      fetchTeamData();
+    }
+  };
+
+  const handleDeleteFeedback = async (id) => {
+    const { error } = await supabase.from("team_feedback").delete().eq("id", id);
+    if (!error) {
+      setFeedbackList((prev) => prev.filter((item) => item.id !== id));
+      setBanner("success", "Feedback entry removed.");
+    } else {
+      setBanner("error", `Could not remove feedback: ${error.message}`);
+    }
+  };
+
+  const roleLabel = isOwner
+    ? "Lead Owner"
+    : isFaizan
+    ? "Co-Lead"
+    : userRole === "admin"
+    ? "Lead Admin"
+    : userRole === "director"
+    ? "Growth Director"
+    : "Media Curator";
 
   if (loading) {
     return (
@@ -324,23 +461,32 @@ export default function Team() {
         <p>Meet the team building, scaling, and curating your cinema discovery experience.</p>
       </header>
 
-      {statusMsg && <div className="cms-toast">{statusMsg}</div>}
+      {statusMsg && (
+        <div
+          className={`cms-toast ${statusType === "error" ? "cms-toast--error" : "cms-toast--success"}`}
+          role={statusType === "error" ? "alert" : "status"}
+        >
+          {statusMsg}
+        </div>
+      )}
 
-      {/* CMS CONTROL PANEL (Visible to Team Staff) */}
-      {isTeamStaff && (
+      {/* ANNOUNCEMENT STUDIO (Locked to You & Faizan / Admin) */}
+      {canPublishAnnouncements && (
         <section className="cms-admin-panel">
           <div className="cms-panel-header">
             <h2>⚡ Team CMS Studio ({roleLabel})</h2>
-            <button
-              type="button"
-              className="cms-toggle-btn"
-              onClick={() => setEditingProfile(!editingProfile)}
-            >
-              {editingProfile ? "Close Profile Editor" : "✏️ Edit My Team Card"}
-            </button>
+            {canEditTeamCard && (
+              <button
+                type="button"
+                className="cms-toggle-btn"
+                onClick={() => setEditingProfile(!editingProfile)}
+              >
+                {editingProfile ? "Close Profile Editor" : "✏️ Edit My Team Card"}
+              </button>
+            )}
           </div>
 
-          {editingProfile && (
+          {editingProfile && canEditTeamCard && (
             <form onSubmit={handleSaveProfile} className="cms-form-grid">
               <input
                 type="text"
@@ -382,19 +528,22 @@ export default function Team() {
                 )}
               </div>
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 placeholder="X / Twitter URL (optional)"
                 value={profileForm.twitter}
                 onChange={(e) => setProfileForm({ ...profileForm, twitter: e.target.value })}
               />
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 placeholder="LinkedIn URL (optional)"
                 value={profileForm.linkedin}
                 onChange={(e) => setProfileForm({ ...profileForm, linkedin: e.target.value })}
               />
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 placeholder="Instagram / Portfolio URL (optional)"
                 value={profileForm.website}
                 onChange={(e) => setProfileForm({ ...profileForm, website: e.target.value })}
@@ -412,7 +561,6 @@ export default function Team() {
             </form>
           )}
 
-          {/* Publish New Feature Alert / Walkthrough / Project / Idea */}
           <form onSubmit={handlePublishUpdate} className="cms-post-form">
             <h3>📢 Publish Feature Alert, Walkthrough, or Update</h3>
             <div className="cms-row">
@@ -445,18 +593,19 @@ export default function Team() {
             <div className="cms-row">
               <div className="cms-file-upload-box">
                 <label style={{ display: "block", fontSize: "0.85rem", marginBottom: "6px" }}>
-                  Attach Image or Short Video (MP4 / WebM, max 25MB)
+                  Attach Image or Short Video (MP4 / WebM / MOV, max 25MB)
                 </label>
                 <input
                   type="file"
-                  accept="image/*,video/mp4,video/webm"
+                  accept="image/*,video/mp4,video/webm,video/quicktime"
                   onChange={handlePostMediaChange}
                   disabled={saving}
                 />
               </div>
 
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 placeholder="Or YouTube Walkthrough Link (optional)"
                 value={postForm.video_url}
                 onChange={(e) => setPostForm({ ...postForm, video_url: e.target.value })}
@@ -489,7 +638,8 @@ export default function Team() {
 
             <div className="cms-row">
               <input
-                type="url"
+                type="text"
+                inputMode="url"
                 placeholder="Optional Link (Social post, demo, or form URL)"
                 value={postForm.external_link}
                 onChange={(e) => setPostForm({ ...postForm, external_link: e.target.value })}
@@ -546,9 +696,9 @@ export default function Team() {
         )}
       </section>
 
-      {/* PUBLIC UPDATES & FEATURE ALERTS FEED */}
+      {/* OFFICIAL FEATURE ALERTS & ANNOUNCEMENTS */}
       <section className="team-updates-section">
-        <h2>Latest Updates &amp; Community Board</h2>
+        <h2>Feature Alerts &amp; Walkthroughs</h2>
         {updates.length === 0 ? (
           <p className="team-muted">No announcements posted yet.</p>
         ) : (
@@ -561,11 +711,11 @@ export default function Team() {
                     Posted by <strong>{item.author_name}</strong> •{" "}
                     {new Date(item.created_at).toLocaleDateString()}
                   </span>
-                  {(user?.id === item.author_id || userRole === "admin") && (
+                  {(isOwner || user?.id === item.author_id) && (
                     <button
                       type="button"
                       className="delete-post-btn"
-                      onClick={() => handleDeleteUpdate(item.id)}
+                      onClick={() => handleDeleteUpdate(item)}
                     >
                       Delete
                     </button>
@@ -615,6 +765,68 @@ export default function Team() {
                     Learn More →
                   </a>
                 )}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* COMMUNITY FEEDBACK SESSIONS */}
+      <section className="team-feedback-section">
+        <h2>💬 Feedback Sessions</h2>
+        <p className="team-muted">
+          Share feedback on Top 5 sharing, request dramas/movies, or flag anything that feels off.
+        </p>
+
+        <form onSubmit={handleSubmitFeedback} className="cms-post-form">
+          <div className="cms-row">
+            <select
+              value={feedbackForm.topic}
+              onChange={(e) => setFeedbackForm({ ...feedbackForm, topic: e.target.value })}
+            >
+              <option value="Feature Feedback">✨ Feature Feedback</option>
+              <option value="Movie / Drama Request">🎬 Movie / Drama Request</option>
+              <option value="Bug Report">🐛 Bug / Glitch Report</option>
+              <option value="General Idea">💡 General Idea</option>
+            </select>
+          </div>
+
+          <textarea
+            rows={3}
+            placeholder="Write your feedback or suggestion for MovieBuddy..."
+            value={feedbackForm.message}
+            onChange={(e) => setFeedbackForm({ ...feedbackForm, message: e.target.value })}
+            required
+          />
+
+          <button type="submit" className="cms-primary-btn" disabled={submittingFeedback}>
+            {submittingFeedback ? "Sending..." : "Post Feedback"}
+          </button>
+        </form>
+
+        {feedbackList.length === 0 ? (
+          <p className="team-muted">No feedback posted yet. Be the first to share your thoughts.</p>
+        ) : (
+          <div className="updates-feed">
+            {feedbackList.map((entry) => (
+              <article key={entry.id} className="update-card">
+                <div className="update-meta">
+                  <span className="update-tag">{entry.topic}</span>
+                  <span>
+                    From <strong>{entry.author_name}</strong> •{" "}
+                    {new Date(entry.created_at).toLocaleDateString()}
+                  </span>
+                  {(user?.id === entry.user_id || canPublishAnnouncements) && (
+                    <button
+                      type="button"
+                      className="delete-post-btn"
+                      onClick={() => handleDeleteFeedback(entry.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+                <p>{entry.message}</p>
               </article>
             ))}
           </div>
