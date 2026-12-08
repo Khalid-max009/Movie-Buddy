@@ -5,6 +5,7 @@ import Favourites from "./pages/Favourites";
 import Watchlist from "./pages/Watchlist";
 import MovieDetails from "./pages/MovieDetails";
 import SharedTopFive from "./pages/SharedTopFive";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import NavBar from "./components/NavBar";
 import Toast from "./components/Toast";
 import TopFiveTray from "./components/TopFiveTray";
@@ -190,7 +191,11 @@ function AppContent() {
 
   // Smart initial navigation on sign-in / session restore
   useEffect(() => {
-    if (!prevVerifiedUserRef.current && isVerifiedUser) {
+    if (
+      !prevVerifiedUserRef.current &&
+      isVerifiedUser &&
+      location.pathname !== "/reset-password"
+    ) {
       if (!preferences?.onboardingComplete) {
         navigate("/home", { replace: true });
       } else {
@@ -198,7 +203,7 @@ function AppContent() {
       }
     }
     prevVerifiedUserRef.current = isVerifiedUser;
-  }, [isVerifiedUser, preferences?.onboardingComplete, navigate]);
+  }, [isVerifiedUser, preferences?.onboardingComplete, location.pathname, navigate]);
 
   // Allow public access to /shared links from WhatsApp, Facebook, Instagram, and LinkedIn
   if (location.pathname === "/shared") {
@@ -206,6 +211,18 @@ function AppContent() {
       <div className="app-container">
         <main className="main-content">
           <SharedTopFive />
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  // Allow password recovery flow even before a normal session is active
+  if (location.pathname === "/reset-password") {
+    return (
+      <div className="app-container">
+        <main className="main-content">
+          <ResetPasswordPage />
         </main>
         <Footer />
       </div>
@@ -247,6 +264,7 @@ function AppContent() {
 
           <Route path="/feed" element={<DailyFeed />} />
           <Route path="/home" element={<Home />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/favorites" element={<Favourites />} />
           <Route path="/watchlist" element={<Watchlist />} />
           <Route path="/shared" element={<SharedTopFive />} />

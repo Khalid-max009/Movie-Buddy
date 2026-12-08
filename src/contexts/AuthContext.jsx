@@ -11,6 +11,7 @@ export const AuthProvider = ({ children }) => {
   const [preferences, setPreferences] = useState(DEFAULT_PREFS);
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isRecoveryMode, setIsRecoveryMode] = useState(false);
 
   const loadUserProfile = async (authUser) => {
     if (!authUser) {
@@ -66,13 +67,17 @@ export const AuthProvider = ({ children }) => {
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        if (!isMounted) return;
-        await loadUserProfile(session?.user ?? null);
-        if (isMounted) setLoading(false);
-      }
-    );
-
+  async (event, session) => {
+    if (!isMounted) return;
+    if (event === "PASSWORD_RECOVERY") {
+      setIsRecoveryMode(true);
+    } else if (event === "SIGNED_OUT" || event === "USER_UPDATED") {
+      setIsRecoveryMode(false);
+    }
+    await loadUserProfile(session?.user ?? null);
+    if (isMounted) setLoading(false);
+  }
+);
     return () => {
       isMounted = false;
       clearTimeout(safetyTimer);
@@ -186,13 +191,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const resetPassword = async (email) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim().toLowerCase(),
-      { redirectTo: window.location.origin }
-    );
-    if (error) throw new Error(error.message);
-  };
+const resetPassword = async (email) => {
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    email.trim().toLowerCase(),
+    { redirectTo: `${window.location.origin}/reset-password` }
+  );
+  if (error) throw new Error(error.message);
+};
 
   const value = {
     user,

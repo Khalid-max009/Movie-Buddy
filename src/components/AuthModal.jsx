@@ -1,10 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import "../css/AuthModal.css";
 
 export default function AuthModal({ isOpen, onClose }) {
   const { login, signup, resetPassword } = useAuth();
-  
+
   const [viewMode, setViewMode] = useState("login");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -12,10 +12,11 @@ export default function AuthModal({ isOpen, onClose }) {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState({ text: "", type: "" });
+  const wasOpenRef = useRef(false);
 
-  // Reset fields and status messages when modal opens or viewMode changes
+  // Only reset fields/mode when the modal transitions from closed to open
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setEmail("");
       setName("");
       setPassword("");
@@ -24,9 +25,10 @@ export default function AuthModal({ isOpen, onClose }) {
       setStatusMessage({ text: "", type: "" });
       setViewMode("login");
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen]);
 
-  // Clear error messages when toggling between login, signup, and forgot views
+  // Clear error/status messages when toggling between login, signup, and forgot views
   const handleViewChange = (mode) => {
     setViewMode(mode);
     setStatusMessage({ text: "", type: "" });
@@ -44,52 +46,46 @@ export default function AuthModal({ isOpen, onClose }) {
 
     try {
       if (viewMode === "forgot") {
-        if (!email) {
+        if (!email.trim()) {
           throw new Error("Please enter your email address.");
         }
         await resetPassword(email);
-        
-        setStatusMessage({
-          text: "Password reset link sent! Check your email inbox.",
-          type: "success"
-        });
-        setIsLoading(false);
-        return; // Keep modal open so they can read the success message
 
+        setStatusMessage({
+          text: "Password reset link sent! Check your email inbox and spam folder.",
+          type: "success",
+        });
       } else if (viewMode === "login") {
         await login(email, password);
         onClose();
-
       } else if (viewMode === "signup") {
         await signup(email, name, password);
         setStatusMessage({
           text: "Account created! Please check your email for the verification link.",
-          type: "success"
+          type: "success",
         });
-        setIsLoading(false);
-        return;
       }
     } catch (err) {
       console.error("❌ Auth Error:", err.message);
       setStatusMessage({ text: err.message, type: "error" });
     } finally {
-      if (viewMode === "login") {
-        setIsLoading(false);
-      }
+      setIsLoading(false);
     }
   };
 
   return (
     <div className="auth-modal-backdrop" onClick={onClose}>
       <div className="auth-modal-content" onClick={(e) => e.stopPropagation()}>
-        <button className="auth-close-btn" onClick={onClose} type="button">✕</button>
-        
+        <button className="auth-close-btn" onClick={onClose} type="button">
+          ✕
+        </button>
+
         <h2>
           {viewMode === "login" && "Welcome Back to Movie Buddy"}
           {viewMode === "signup" && "Create Your Account"}
           {viewMode === "forgot" && "Reset Password"}
         </h2>
-        
+
         <p className="auth-subtitle">
           {viewMode === "login" && "Sign in to access your custom AI preferences & digests."}
           {viewMode === "signup" && "Sign up to start tracking movies and personalized recommendations."}
@@ -97,25 +93,31 @@ export default function AuthModal({ isOpen, onClose }) {
         </p>
 
         {statusMessage.text && (
-          <div className="auth-status-banner" style={{
-            background: statusMessage.type === "success" ? "rgba(34, 197, 94, 0.15)" : "rgba(229, 9, 20, 0.15)",
-            border: `1px solid ${statusMessage.type === "success" ? "#22c55e" : "#e50914"}`,
-            color: statusMessage.type === "success" ? "#4ade80" : "#f87171",
-            padding: "12px 16px",
-            borderRadius: "10px",
-            fontSize: "0.88rem",
-            fontWeight: "600",
-            marginBottom: "18px",
-            lineHeight: "1.4"
-          }}>
+          <div
+            className="auth-status-banner"
+            style={{
+              background:
+                statusMessage.type === "success"
+                  ? "rgba(34, 197, 94, 0.15)"
+                  : "rgba(229, 9, 20, 0.15)",
+              border: `1px solid ${statusMessage.type === "success" ? "#22c55e" : "#e50914"}`,
+              color: statusMessage.type === "success" ? "#4ade80" : "#f87171",
+              padding: "12px 16px",
+              borderRadius: "10px",
+              fontSize: "0.88rem",
+              fontWeight: "600",
+              marginBottom: "18px",
+              lineHeight: "1.4",
+            }}
+          >
             {statusMessage.text}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="auth-form" autoComplete="off">
           {/* Hidden dummy inputs to prevent aggressive browser autofill */}
-          <input type="text" style={{ display: 'none' }} name="fake-username" autoComplete="username" />
-          <input type="password" style={{ display: 'none' }} name="fake-password" autoComplete="current-password" />
+          <input type="text" style={{ display: "none" }} name="fake-username" autoComplete="username" />
+          <input type="password" style={{ display: "none" }} name="fake-password" autoComplete="current-password" />
 
           {viewMode === "signup" && (
             <div className="input-group">
@@ -148,8 +150,8 @@ export default function AuthModal({ isOpen, onClose }) {
               <div className="label-row">
                 <label>Password</label>
                 {viewMode === "login" && (
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     className="forgot-link"
                     onClick={() => handleViewChange("forgot")}
                   >
@@ -157,7 +159,7 @@ export default function AuthModal({ isOpen, onClose }) {
                   </button>
                 )}
               </div>
-              
+
               <div className="password-input-wrapper">
                 <input
                   type={showPassword ? "text" : "password"}
@@ -178,8 +180,8 @@ export default function AuthModal({ isOpen, onClose }) {
             </div>
           )}
 
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             className={`auth-submit-btn ${isLoading ? "loading" : ""}`}
             disabled={isLoading}
           >
@@ -200,9 +202,9 @@ export default function AuthModal({ isOpen, onClose }) {
             {viewMode === "login" && (
               <>
                 Don't have an account?{" "}
-                <button 
-                  type="button" 
-                  className="switch-link" 
+                <button
+                  type="button"
+                  className="switch-link"
                   onClick={() => handleViewChange("signup")}
                 >
                   Sign Up
@@ -213,9 +215,9 @@ export default function AuthModal({ isOpen, onClose }) {
             {viewMode === "signup" && (
               <>
                 Already have an account?{" "}
-                <button 
-                  type="button" 
-                  className="switch-link" 
+                <button
+                  type="button"
+                  className="switch-link"
                   onClick={() => handleViewChange("login")}
                 >
                   Sign In
@@ -224,9 +226,9 @@ export default function AuthModal({ isOpen, onClose }) {
             )}
 
             {viewMode === "forgot" && (
-              <button 
-                type="button" 
-                className="switch-link" 
+              <button
+                type="button"
+                className="switch-link"
                 onClick={() => handleViewChange("login")}
               >
                 ← Back to Sign In
