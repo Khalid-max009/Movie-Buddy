@@ -9,7 +9,7 @@ const MEDIA_BUCKET = "update_media";
 const AVATAR_BUCKET = "avatars";
 
 // Replace with your and Faizan's actual Supabase Auth UUIDs
-const OWNER_ID = "30414b9f-f078-4216-8de2-497d17a38a11";
+const OWNER_ID = "c712345a-2c7f-491c-a97f-9875f334c6be";
 const FAIZAN_ID = "8b05b0ab-87cf-4ac6-b145-58909dbcc451";
 const ANNOUNCER_IDS = new Set([OWNER_ID, FAIZAN_ID]);
 
