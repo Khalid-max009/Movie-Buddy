@@ -3,15 +3,94 @@ import { useParams, useLocation } from "react-router-dom";
 import { useMovieContext } from "../contexts/MovieContext";
 import MovieCard from "../components/MovieCard";
 import "../css/MovieDetails.css";
- 
+
 const API_KEY = import.meta.env.VITE_TMDB_API_KEY;
 const BASE_URL = "https://api.themoviedb.org/3";
+
+function ShareMovieButton({ movie, isTvSeries, fallbackId }) {
+  const [copied, setCopied] = useState(false);
+
+  const mediaType = isTvSeries ? "tv" : "movie";
+  const mediaLabel = isTvSeries ? "series" : "movie";
+  const targetId = movie?.id ?? fallbackId;
+  const shareUrl = `${window.location.origin}/${mediaType}/${targetId}`;
+
+  const title = movie?.title || movie?.name || `this ${mediaLabel}`;
+  const year = (movie?.release_date || movie?.first_air_date || "").slice(0, 4);
+  const rating = movie?.vote_average ? movie.vote_average.toFixed(1) : null;
+
+  const shareMessage = [
+    `🎬 Check out *"${title}"*${year ? ` (${year})` : ""}${rating ? ` • ⭐ ${rating}/10` : ""} on MovieBuddy!`,
+    shareUrl,
+  ].join("\n");
+
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareMessage);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.prompt("Copy this link to share:", shareUrl);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${title} — MovieBuddy`,
+          text: shareMessage,
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    handleCopyLink();
+  };
+
+  return (
+    <div className="share-actions-row">
+      <a
+        href={whatsappUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="share-whatsapp-btn"
+        title={`Share ${title} on WhatsApp`}
+      >
+        <span>💬 WhatsApp</span>
+      </a>
+
+      <button
+        type="button"
+        className={`share-copy-btn ${copied ? "copied" : ""}`}
+        onClick={handleCopyLink}
+      >
+        {copied ? "✓ Link Copied!" : "🔗 Copy Link"}
+      </button>
+
+      {typeof navigator !== "undefined" && Boolean(navigator.share) && (
+        <button
+          type="button"
+          className="share-native-btn"
+          onClick={handleNativeShare}
+          title="More share options"
+        >
+          ↗ Share
+        </button>
+      )}
+    </div>
+  );
+}
 
 function MovieDetails() {
   const { id } = useParams();
   const location = useLocation();
   const isTvSeries = location.pathname.includes('/tv/') || location.state?.mediaType === 'tv';
-  
+
   const [movie, setMovie] = useState(null);
   const [trailerKey, setTrailerKey] = useState(null);
   const [cast, setCast] = useState([]);
@@ -84,7 +163,7 @@ function MovieDetails() {
 
   const favorite = isFavorite(movie.id);
   const bookmarked = inWatchlist(movie.id);
-  
+
   const releaseDate = movie.release_date || movie.first_air_date;
   const rawTitle = movie.title || movie.name || "";
   const title = rawTitle;
@@ -121,7 +200,7 @@ function MovieDetails() {
   const rentProviders = watchProviders?.rent || [];
   const buyProviders = watchProviders?.buy || [];
   const hasWatchProviders = streamProviders.length > 0 || rentProviders.length > 0 || buyProviders.length > 0;
-  
+
   return (
     <div className="movie-details-container">
       <div
@@ -146,7 +225,7 @@ function MovieDetails() {
             <div className="details-info">
               <h1>{title} ({releaseDate?.split("-")[0] || "N/A"})</h1>
               {movie.tagline && <p className="tagline"><em>"{movie.tagline}"</em></p>}
-              
+
               <div className="genres">
                 {movie.genres?.map((g) => (
                   <span key={g.id} className="genre-badge">{g.name}</span>
@@ -189,6 +268,11 @@ function MovieDetails() {
                 >
                   {bookmarked ? "✓ In Watchlist" : "+ Add to Watchlist"}
                 </button>
+                <ShareMovieButton
+                  movie={movie}
+                  isTvSeries={isTvSeries}
+                  fallbackId={id}
+                />
               </div>
             </div>
           </div>
@@ -252,62 +336,63 @@ function MovieDetails() {
           Find full videos, streams, or licensed platforms for <strong>{title}</strong>:
         </p>
 
-       {hasWatchProviders && (
-  <div style={{ marginBottom: "18px" }}>
-    {[
-      { label: "Stream", list: streamProviders, prefix: "stream" },
-      { label: "Rent", list: rentProviders, prefix: "rent" },
-      { label: "Buy", list: buyProviders, prefix: "buy" },
-    ].map(
-      ({ label, list, prefix }) =>
-        list.length > 0 && (
-          <div key={prefix} style={{ marginBottom: "12px" }}>
-            <h4 style={{ color: "#cbd5e1", fontSize: "0.82rem", textTransform: "uppercase", letterSpacing: "1px", marginBottom: "8px" }}>
-              {label}
-            </h4>
-            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-              {list.map((provider) => {
-                const targetUrl = watchProviders?.link || `https://www.google.com/search?q=${encodeURIComponent(`${title} watch on ${provider.provider_name}`)}`;
-                return (
-                  <a
-                    key={`${prefix}-${provider.provider_id}`}
-                    href={targetUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`Watch ${title} on ${provider.provider_name}`}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      backgroundColor: "#0f172a",
-                      border: "1px solid #475569",
-                      borderRadius: "10px",
-                      padding: "6px 10px",
-                      color: "#f8fafc",
-                      textDecoration: "none",
-                      fontSize: "0.82rem",
-                      fontWeight: "600",
-                    }}
-                  >
-                    <img
-                      src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
-                      alt={provider.provider_name}
-                      style={{ width: "32px", height: "32px", borderRadius: "7px", objectFit: "cover" }}
-                    />
-                    <span>{provider.provider_name}</span>
-                  </a>
-                );
-              })}
-            </div>
-          </div>
-        )
-    )}
+        {hasWatchProviders && (
+          <div style={{ marginBottom: "18px" }}>
+            {[
+              { label: "Stream", list: streamProviders, prefix: "stream" },
+              { label: "Rent", list: rentProviders, prefix: "rent" },
+              { label: "Buy", list: buyProviders, prefix: "buy" },
+            ].map(
+              ({ label, list, prefix }) =>
+                list.length > 0 && (
+                  <div key={prefix} style={{ marginBottom: "12px" }}>
+                    <h4 style={{ color: "#cbd5e1", fontSize: "0.82rem", textTransform: "uppercase", letterSpacing: "1px", marginBottom: "8px" }}>
+                      {label}
+                    </h4>
+                    <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
+                      {list.map((provider) => {
+                        const targetUrl = watchProviders?.link || `https://www.google.com/search?q=${encodeURIComponent(`${title} watch on ${provider.provider_name}`)}`;
+                        return (
+                          <a
+                            key={`${prefix}-${provider.provider_id}`}
+                            href={targetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Watch ${title} on ${provider.provider_name}`}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "8px",
+                              backgroundColor: "#0f172a",
+                              border: "1px solid #475569",
+                              borderRadius: "10px",
+                              padding: "6px 10px",
+                              color: "#f8fafc",
+                              textDecoration: "none",
+                              fontSize: "0.82rem",
+                              fontWeight: "600",
+                            }}
+                          >
+                            <img
+                              src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`}
+                              alt={provider.provider_name}
+                              style={{ width: "32px", height: "32px", borderRadius: "7px", objectFit: "cover" }}
+                            />
+                            <span>{provider.provider_name}</span>
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )
+            )}
 
-    <p style={{ color: "#94a3b8", fontSize: "0.78rem", marginTop: "6px" }}>
-      Provider logos &amp; availability via TMDB &amp; JustWatch
-    </p>
-  </div>
-)}
+            <p style={{ color: "#94a3b8", fontSize: "0.78rem", marginTop: "6px" }}>
+              Provider logos &amp; availability via TMDB &amp; JustWatch
+            </p>
+          </div>
+        )}
+
         {/* Streaming Platforms Row */}
         <div>
           <h4 style={{ color: "#cbd5e1", fontSize: "0.82rem", textTransform: "uppercase", letterSpacing: "1px", marginBottom: "10px" }}>
